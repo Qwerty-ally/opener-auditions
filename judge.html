@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Judge's desk · Opener auditions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;900&family=Figtree:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="banner" id="setup" hidden>This site isn't connected to its database yet. Open config.js and paste in your Supabase values (see README).</div>
+<nav><div class="wrap"><b>Judge's desk</b>
+<a href="index.html">Audition page</a>
+<a href="index.html#results">Results</a>
+<button class="ghost" id="out" hidden style="color:#fff;border-color:#55333b">Log out</button></div></nav>
+
+<main class="wrap"><section>
+
+<form class="box login" id="login" hidden novalidate>
+<h2>Judges only</h2>
+<p class="note">Log in with the judge account you made in Supabase.</p>
+<label for="em">Email</label><input type="text" id="em" autocomplete="username" inputmode="email">
+<label for="pw" style="margin-top:12px">Password</label><input type="password" id="pw" autocomplete="current-password">
+<div style="margin-top:16px"><button type="submit">Log in</button></div>
+<div class="msg" id="lmsg" role="status"></div>
+</form>
+
+<div id="desk" hidden>
+<h2>Auditions</h2>
+<p class="note">Pick a singer, watch the three songs, score each category, then send. The singer can see the scores right away with their code.</p>
+<div class="judge">
+<div class="list" id="queue"><div class="empty">Loading…</div></div>
+<div id="panel"><div class="empty">Choose a singer from the list.</div></div>
+</div>
+</div>
+
+</section></main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+{
+const sb = getClient();
+$("#setup").hidden = !!sb;
+let auds = [], results = {}, pick = null;
+
+async function start() {
+  if (!sb) { $("#login").hidden = false; return; }
+  const { data } = await sb.auth.getSession();
+  if (!data.session) { $("#login").hidden = false; $("#desk").hidden = true; $("#out").hidden = true; return; }
+  const { data: ok } = await sb.rpc("is_judge");
+  if (!ok) {
+    $("#login").hidden = false; $("#desk").hidden = true; $("#out").hidden = false;
+    $("#lmsg").textContent = "You're logged in, but this account isn't on the judges list. See \"Adding another judge\" in the README.";
+    $("#lmsg").className = "msg err"; return;
+  }
+  $("#login").hidden = true; $("#desk").hidden = false; $("#out").hidden = false;
+  load();
+}
+
+$("#login").addEventListener("submit", async e => {
+  e.preventDefault();
+  if (!sb) return;
+  $("#lmsg").className = "msg"; $("#lmsg").textContent = "Logging in…";
+  const { error } = await sb.auth.signInWithPassword({ email: $("#em").value.trim(), password: $("#pw").value });
+  if (error) { $("#lmsg").textContent = "Wrong email or password."; $("#lmsg").className = "msg err"; return; }
+  $("#lmsg").textContent = ""; $("#pw").value = "";
+  start();
+});
+$("#out").addEventListener("click", async () => { await sb.auth.signOut(); location.reload(); });
+
+async function load() {
+  const [a, r] = await Promise.all([
+    sb.from("auditions").select("*").order("created_at"),
+    sb.from("results").select("*")
+  ]);
+  if (a.error) { $("#queue").innerHTML = '<div class="empty">Couldn\'t load auditions.</div>'; return; }
+  auds = a.data || []; results = {};
+  (r.data || []).forEach(x => results[x.audition_id] = x);
+  showQueue();
+}
+
+function showQueue() {
+  const list = [...auds].sort((a, b) => (!!results[a.id] - !!results[b.id]));
+  $("#queue").innerHTML = list.length ? list.map(a => `<button data-id="${esc(a.id)}" aria-pressed="${a.id === pick}"><span>${esc(a.name)}</span><span class="pill${results[a.id] ? " done" : ""}">${results[a.id] ? +results[a.id].total + "/100" : "To judge"}</span></button>`).join("")
+    : '<div class="empty">No auditions yet.</div>';
+}
+$("#queue").addEventListener("click", e => {
+  const b = e.target.closest("button[data-id]"); if (!b) return;
+  pick = b.dataset.id; showQueue(); showPanel();
+});
+
+async function showPanel() {
+  const a = auds.find(x => x.id === pick); if (!a) return;
+  const prev = results[a.id];
+  $("#panel").innerHTML = `<h3>${esc(a.name)}</h3>
+  <p class="note">Code ${esc(a.code)} · ${a.dance ? "Dances in their videos." : "Singing only, no dance."} · Sent ${esc(new Date(a.created_at).toLocaleString())}</p>
+  <div class="vids" id="vids">${(a.songs || []).map((s, i) => `<figure><video controls preload="metadata" id="vid${i}"></video><figcaption>${i + 1}. ${esc(s.title)}</figcaption></figure>`).join("")}</div>
+  <div class="crit">${CRIT.map(([k, l, d]) => { const v = +(prev?.scores?.[k] ?? 5); return `<div class="row"><label for="s-${k}">${l}<small>${d}</small></label><input type="range" id="s-${k}" min="1" max="10" value="${v}"><output id="o-${k}">${v}</output></div>`; }).join("")}</div>
+  <div class="total"><b id="tot">0</b><span>out of 100</span></div>
+  <label for="notes">Notes for the singer (optional)</label><textarea id="notes" rows="4" maxlength="2000"></textarea>
+  <div style="margin-top:16px"><button id="sendRes">${prev ? "Update results" : "Send results to the singer"}</button></div>
+  <div class="msg" id="jmsg" role="status"></div>`;
+  $("#notes").value = prev?.notes || "";
+  const tot = () => { let t = 0; CRIT.forEach(([k]) => { const v = +$("#s-" + k).value; $("#o-" + k).textContent = v; t += v; }); $("#tot").textContent = t; return t; };
+  $("#panel").querySelectorAll("input[type=range]").forEach(r => r.addEventListener("input", tot)); tot();
+
+  const paths = (a.songs || []).map(s => s.path);
+  const { data: urls } = await sb.storage.from("videos").createSignedUrls(paths, 60 * 60 * 3);
+  (urls || []).forEach((u, i) => { const v = $("#vid" + i); if (v && u.signedUrl) v.src = u.signedUrl; });
+
+  $("#sendRes").addEventListener("click", async () => {
+    const scores = {}; CRIT.forEach(([k]) => scores[k] = +$("#s-" + k).value);
+    $("#sendRes").disabled = true;
+    const row = { audition_id: a.id, scores, total: tot(), notes: $("#notes").value.trim(), updated_at: new Date().toISOString() };
+    const { error } = await sb.from("results").upsert(row);
+    if (error) { $("#jmsg").textContent = "Couldn't send: " + error.message; $("#jmsg").className = "msg err"; }
+    else { results[a.id] = row; showQueue(); $("#jmsg").className = "msg"; $("#jmsg").textContent = "Sent! " + a.name + " can see their scores now."; $("#sendRes").textContent = "Update results"; }
+    $("#sendRes").disabled = false;
+  });
+}
+
+start();
+}
+</script>
+</body>
+</html>
