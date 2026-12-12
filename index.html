@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Opener auditions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;900&family=Figtree:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="banner" id="setup" hidden>This site isn't connected to its database yet. Open config.js and paste in your Supabase values (see README).</div>
+<nav><div class="wrap"><b>Opener auditions</b>
+<a href="#audition" data-v="audition">Audition</a>
+<a href="#results" data-v="results">Results</a></div></nav>
+
+<header class="hero"><div class="wrap">
+<div>
+<span class="tag">Now auditioning: the opening act</span>
+<h1>Open the show with three songs of your own</h1>
+<p>We're looking for one singer to open the concert. Send us three videos of you singing three original songs, and the judges will score you and post your results here.</p>
+<ul>
+<li><b>Singing is required:</b> three different original songs, one video each.</li>
+<li><b>Dancing is encouraged</b> but not needed. Move if it feels right.</li>
+<li>Each video up to 50 MB (MP4 or WebM work best).</li>
+</ul>
+</div>
+<svg viewBox="0 0 400 320" role="img" aria-label="A stage with red curtains, a spotlight and a microphone stand">
+<rect width="400" height="320" fill="#0d0407"/>
+<polygon class="beam" points="170,0 230,0 300,300 100,300" fill="#fff" opacity=".16"/>
+<ellipse cx="200" cy="292" rx="110" ry="16" fill="#fff" opacity=".22"/>
+<rect x="0" y="282" width="400" height="38" fill="#3a1a10"/><rect x="0" y="282" width="400" height="4" fill="#6b3420"/>
+<path d="M0 0h120c-10 60 10 120-6 200 -8 40 6 70 10 82H0z" fill="#8c0d23"/>
+<path d="M20 0c6 90-4 190 6 282M55 0c8 100-2 190 4 282M88 0c4 90-6 180 2 282" stroke="#5e0716" stroke-width="5" fill="none"/>
+<path d="M400 0H280c10 60-10 120 6 200 8 40-6 70-10 82h124z" fill="#8c0d23"/>
+<path d="M380 0c-6 90 4 190-6 282M345 0c-8 100 2 190-4 282M312 0c-4 90 6 180-2 282" stroke="#5e0716" stroke-width="5" fill="none"/>
+<path d="M0 0h400v30c-30 14-60 14-100 0-40 14-60 14-100 0-40 14-60 14-100 0-40 14-70 14-100 0z" fill="#b3122e"/>
+<line x1="200" y1="160" x2="200" y2="286" stroke="#cfcfd4" stroke-width="5"/>
+<path d="M180 288l20-6 20 6" stroke="#cfcfd4" stroke-width="5" fill="none"/>
+<line x1="200" y1="160" x2="214" y2="140" stroke="#cfcfd4" stroke-width="4"/>
+<rect x="206" y="118" width="18" height="30" rx="9" transform="rotate(30 215 133)" fill="#2d2d33"/>
+<g fill="#fff" opacity=".9"><circle cx="150" cy="110" r="3"/><circle cx="262" cy="90" r="2.5"/><circle cx="240" cy="200" r="2"/></g>
+<text x="128" y="96" fill="#fff" font-size="28" opacity=".85">♪</text><text x="262" y="132" fill="#fff" font-size="22" opacity=".75">♫</text>
+</svg>
+</div></header>
+
+
+<main class="wrap">
+
+<section class="view" id="v-audition">
+<h2>Your audition</h2>
+<form id="form" novalidate>
+<label for="name">Your name or stage name</label>
+<input type="text" id="name" maxlength="60" autocomplete="name" placeholder="e.g. Jamie Rivers">
+<div class="songs" id="songs"></div>
+<label class="chk"><input type="checkbox" id="dance"> I dance in at least one of my videos (optional)</label>
+<div style="margin-top:18px"><button type="submit" id="send">Send my audition</button></div>
+<div class="msg" id="msg" role="status"></div>
+</form>
+<div class="box" id="done" hidden>
+<h3>Your audition is in!</h3>
+<p>This is your audition code. <b>Save it</b> (screenshot it or write it down). You'll need it to see your scores on the Results tab.</p>
+<div class="inline"><span class="code" id="codeOut"></span><button type="button" class="ghost" id="copy">Copy code</button></div>
+<p class="note" id="copyMsg"></p>
+</div>
+</section>
+
+<section class="view" id="v-results">
+<h2>Check your scores</h2>
+<form class="box" id="lookup" novalidate>
+<label for="codeIn">Your audition code</label>
+<div class="inline"><input type="text" id="codeIn" maxlength="20" autocomplete="off" placeholder="e.g. K7Q2-M9XD" style="text-transform:uppercase"><button type="submit">Show my scores</button></div>
+<div class="msg" id="lmsg" role="status"></div>
+<div id="mine"></div>
+</form>
+<h2 style="margin-top:32px">Results board</h2>
+<p class="note">Scores out of 100, from ten categories scored 1–10 by the judges.</p>
+<div class="board" id="board"><div class="empty">Loading…</div></div>
+</section>
+
+</main>
+<footer><div class="wrap">Videos are only seen by the judges. Names and total scores appear on the results board. · <a href="judge.html" style="color:#cdb9be">Judges</a></div></footer>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+{
+const sb = getClient();
+$("#setup").hidden = !!sb;
+const files = [null, null, null];
+const MAX = 50 * 1024 * 1024;
+
+$("#songs").innerHTML = [0, 1, 2].map(i => `<div class="song"><span class="n">Song ${i + 1}</span>
+<div><label for="t${i}">Song title</label><input type="text" id="t${i}" maxlength="80" placeholder="Title of your original song"></div>
+<label class="drop" id="d${i}"><input type="file" id="f${i}" accept="video/*"><span>Choose or drop a video</span><span class="note">MP4 or WebM, up to 50 MB</span></label>
+<div id="p${i}"></div></div>`).join("");
+[0, 1, 2].forEach(i => {
+  const d = $("#d" + i);
+  $("#f" + i).addEventListener("change", e => setFile(i, e.target.files[0]));
+  d.addEventListener("dragover", e => { e.preventDefault(); d.classList.add("over"); });
+  d.addEventListener("dragleave", () => d.classList.remove("over"));
+  d.addEventListener("drop", e => { e.preventDefault(); d.classList.remove("over"); setFile(i, e.dataTransfer.files[0]); });
+});
+function setFile(i, f) {
+  if (!f) return;
+  if (!f.type.startsWith("video/")) return say("Song " + (i + 1) + ": that file isn't a video.", 1);
+  if (f.size > MAX) return say("Song " + (i + 1) + ": that video is " + (f.size / 1048576).toFixed(0) + " MB. Please keep each one under 50 MB.", 1);
+  files[i] = f;
+  const p = $("#p" + i); p.innerHTML = "";
+  const v = document.createElement("video"); v.controls = true; v.src = URL.createObjectURL(f); p.append(v);
+  const n = document.createElement("div"); n.className = "note"; n.textContent = f.name + " · " + (f.size / 1048576).toFixed(1) + " MB"; p.append(n);
+  say("");
+}
+function say(t, err) { const m = $("#msg"); m.textContent = t; m.className = "msg" + (err ? " err" : ""); }
+
+function route() {
+  let v = location.hash.slice(1);
+  if (!["audition", "results"].includes(v)) v = "audition";
+  document.querySelectorAll(".view").forEach(e => e.classList.toggle("on", e.id === "v-" + v));
+  document.querySelectorAll("nav a").forEach(a => a.toggleAttribute("aria-current", a.dataset.v === v));
+  if (v === "results") loadBoard();
+}
+addEventListener("hashchange", route);
+
+function makeCode() {
+  const A = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", b = crypto.getRandomValues(new Uint8Array(8));
+  const s = [...b].map(x => A[x % A.length]).join("");
+  return s.slice(0, 4) + "-" + s.slice(4);
+}
+
+$("#form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const name = $("#name").value.trim();
+  if (!name) return say("Please add your name first.", 1);
+  const titles = [0, 1, 2].map(i => $("#t" + i).value.trim());
+  for (let i = 0; i < 3; i++) {
+    if (!titles[i]) return say("Song " + (i + 1) + " needs a title.", 1);
+    if (!files[i]) return say("Song " + (i + 1) + " needs a video.", 1);
+  }
+  if (!sb) return say("The site isn't connected to its database yet, so auditions can't be sent.", 1);
+  $("#send").disabled = true;
+  const code = makeCode();
+  try {
+    const songs = [];
+    for (let i = 0; i < 3; i++) {
+      say("Uploading song " + (i + 1) + " of 3… keep this page open.");
+      const ext = (files[i].name.split(".").pop() || "mp4").toLowerCase().replace(/[^a-z0-9]/g, "");
+      const path = code + "/" + (i + 1) + "-" + crypto.randomUUID() + "." + ext;
+      const { error } = await sb.storage.from("videos").upload(path, files[i], { contentType: files[i].type, upsert: false });
+      if (error) throw error;
+      songs.push({ title: titles[i], path });
+    }
+    say("Saving…");
+    const { error } = await sb.from("auditions").insert({ code, name, dance: $("#dance").checked, songs });
+    if (error) throw error;
+    try { localStorage.setItem("auditionCode", code); } catch {}
+    $("#form").hidden = true; $("#done").hidden = false; $("#codeOut").textContent = code;
+    $("#codeIn").value = code;
+  } catch (err) {
+    say("Couldn't send your audition: " + (err?.message || "unknown error") + ". Please try again.", 1);
+  }
+  $("#send").disabled = false;
+});
+$("#copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("#codeOut").textContent); $("#copyMsg").textContent = "Copied!"; }
+  catch { $("#copyMsg").textContent = "Couldn't copy. Write the code down instead."; }
+});
+
+$("#lookup").addEventListener("submit", async e => {
+  e.preventDefault();
+  const code = $("#codeIn").value.trim().toUpperCase();
+  const m = $("#lmsg"), out = $("#mine");
+  out.innerHTML = ""; m.className = "msg";
+  if (!code) { m.textContent = "Type your code first."; return; }
+  if (!sb) { m.textContent = "The site isn't connected to its database yet."; return; }
+  m.textContent = "Looking…";
+  const { data, error } = await sb.rpc("my_result", { p_code: code });
+  const r = Array.isArray(data) ? data[0] : data;
+  if (error) { m.textContent = "Couldn't check right now. Try again."; m.className = "msg err"; return; }
+  if (!r) { m.textContent = "No audition found with that code. Check for typos."; m.className = "msg err"; return; }
+  try { localStorage.setItem("auditionCode", code); } catch {}
+  if (r.total == null) { m.textContent = ""; out.innerHTML = `<h3>Hi ${esc(r.name)}!</h3><p>Your audition is with the judges. Check back soon.</p>`; return; }
+  m.textContent = "";
+  out.innerHTML = `<h3>Your scores, ${esc(r.name)}</h3><div class="total"><b>${+r.total}</b><span>out of 100</span></div>
+  <div class="bars">${barsHTML(r.scores)}</div>
+  ${r.notes ? `<h3 style="margin-top:18px">Notes from the judges</h3><p style="white-space:pre-wrap">${esc(r.notes)}</p>` : ""}`;
+});
+
+async function loadBoard() {
+  const b = $("#board");
+  if (!sb) { b.innerHTML = '<div class="empty">Results will show here once the site is connected.</div>'; return; }
+  const { data, error } = await sb.rpc("leaderboard");
+  if (error) { b.innerHTML = '<div class="empty">Couldn\'t load results right now.</div>'; return; }
+  b.innerHTML = data?.length ? data.map((x, i) => `<div><span class="p">${i + 1}</span><span>${esc(x.name)}</span><i><em style="width:${+x.total || 0}%"></em></i><b>${+x.total}</b></div>`).join("")
+    : '<div class="empty">No results yet. Scores appear here as soon as the judges send them.</div>';
+}
+
+try { const c = localStorage.getItem("auditionCode"); if (c) $("#codeIn").value = c; } catch {}
+route();
+}
+</script>
+</body>
+</html>
